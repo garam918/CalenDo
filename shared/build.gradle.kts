@@ -1,8 +1,10 @@
 @file:OptIn(ExperimentalKotlinGradlePluginApi::class)
 
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
+import org.jetbrains.kotlin.gradle.targets.native.tasks.PodBuildTask
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -21,15 +23,14 @@ plugins {
 
 }
 
+val iosDeploymentTarget = "15.0"
+
 kotlin {
 
-    // Target declarations - add or remove as needed below. These define
-    // which platforms this KMP module supports.
-    // See: https://kotlinlang.org/docs/multiplatform-discover-project.html#targets
 
 //    jvm("desktop")
 
-    iosX64()
+//    iosX64()
     iosArm64()
     iosSimulatorArm64()
 
@@ -56,6 +57,14 @@ kotlin {
 //        }
 //    }
 
+//    targets.withType<KotlinNativeTarget> {
+//        compilations["main"].cinterops {
+//            create("AnalyticsBridge") {
+//                definitionFile = project.file("src/nativeInterop/cinterop/AnalyticsBridge.def")
+//                includeDirs.allHeaders(project.rootDir.resolve("iosApp/iosApp/AnalyticsBridge"))
+//            }
+//        }
+//    }
 
     cocoapods {
         version = "1.0"
@@ -66,8 +75,12 @@ kotlin {
 
         name = "Shared"
 
-        ios.deploymentTarget = "26.2"
+        ios.deploymentTarget = iosDeploymentTarget
 
+
+        pod("FirebaseCore") {
+            extraOpts += listOf("-compiler-option", "-fmodules")
+        }
 
         pod("FirebaseAuth") {
             extraOpts += listOf("-compiler-option", "-fmodules")
@@ -77,10 +90,14 @@ kotlin {
             extraOpts += listOf("-compiler-option", "-fmodules")
         }
 
+//        pod("FirebaseAnalytics") {
+//            linkOnly = true
+////            extraOpts += listOf("-compiler-option", "-fmodules")
+//        }
+
         pod("GoogleSignIn") {
             extraOpts += listOf("-compiler-option", "-fmodules")
         }
-
 
         framework {
             baseName = "Shared"
@@ -89,6 +106,12 @@ kotlin {
 
             binaryOption("bundleId", "org.example.Shared")
             linkerOpts.add("-lsqlite3")
+            linkerOpts.add("-ObjC")
+            linkerOpts(
+                "-L/usr/lib/swift",
+                "-L/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/iphoneos",
+                "-L/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/iphonesimulator"
+            )
 //            linkerOpts("-framework", "Network")
 
 
@@ -148,9 +171,12 @@ kotlin {
 
                 implementation(libs.kotlinx.datetime)
 
+                implementation(libs.alarmee)
+
 
 //                implementation(libs.gitlive.firebase.auth)
                 implementation(libs.gitlive.firebase.firestore)
+//                implementation(libs.gitlive.firebase.analytics)
 
                 implementation(libs.firebase.common)
 
@@ -183,6 +209,9 @@ kotlin {
                 implementation(libs.google.firebase.auth)
                 implementation(libs.google.services.auth)
                 implementation(libs.firebase.firestore)
+
+                implementation(libs.firebase.analytics)
+                implementation(libs.firebase.crashlytics)
             }
         }
 
@@ -213,6 +242,12 @@ kotlin {
 
 }
 
+// Gradle Sync builds a separate synthetic Pods project; the app Podfile's
+// post_install settings do not apply to its transitive dependencies.
+tasks.withType<PodBuildTask>().configureEach {
+    xcodeBuildSettings.put("IPHONEOS_DEPLOYMENT_TARGET", iosDeploymentTarget)
+}
+
 room {
     schemaDirectory("$projectDir/schemas")
 }
@@ -220,7 +255,7 @@ room {
 dependencies {
     add("kspAndroid", libs.room.compiler)
     add("kspIosSimulatorArm64", libs.room.compiler)
-    add("kspIosX64", libs.room.compiler)
+//    add("kspIosX64", libs.room.compiler)
     add("kspIosArm64", libs.room.compiler)
 }
 
@@ -236,12 +271,6 @@ compose.resources {
     publicResClass = true
     packageOfResClass = "com.garam.todolist"
     generateResClass = auto
-}
-
-tasks.register("syncAndRun", Exec::class) {
-    dependsOn(tasks.getByName("syncFramework"))
-    workingDir = rootDir.resolve("iosApp")
-    commandLine("sh", "-c", "xcodebuild -showsdks | grep iphoneos && open ${project.name}.xcworkspace")
 }
 
 tasks.register("generateXcodeProject") {
