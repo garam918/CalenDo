@@ -89,7 +89,7 @@ class SelectedCategoryTodoListRecyclerAdapter(private val todoClickListener : To
 
             binding.selectedCategoryTodoItemCheckBox.setOnCheckedChangeListener(object : CompoundButton.OnCheckedChangeListener {
                 override fun onCheckedChanged(
-                    p0: CompoundButton?,
+                    p0: CompoundButton,
                     p1: Boolean
                 ) {
 

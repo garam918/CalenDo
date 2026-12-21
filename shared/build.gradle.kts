@@ -97,9 +97,9 @@ kotlin {
     }
 
 
-    androidLibrary {
-        namespace = "com.garam.todolist"
-        compileSdk = 36
+    android {
+        namespace = "com.garam.shared"
+        compileSdk = 37
         minSdk = 30
 
 

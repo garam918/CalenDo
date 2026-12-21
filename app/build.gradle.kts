@@ -1,9 +1,9 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.jetbrains.kotlin.android)
+    // Data Binding in the existing XML screens still needs kapt.
+    alias(libs.plugins.android.legacy.kapt)
     alias(libs.plugins.hilt.android)
     alias(libs.plugins.googlDevToolsKSP)
-    id("kotlin-kapt")
     id("com.google.gms.google-services")
     id("com.google.firebase.crashlytics")
     alias(libs.plugins.androidx.room)
@@ -17,14 +17,14 @@ plugins {
 
 android {
     namespace = "com.garam.todolist"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.garam.todolist"
         minSdk = 30
-        targetSdk = 35
-        versionCode = 20260121
-        versionName = "1.0.0"
+        targetSdk = 37
+        versionCode = 20261215
+        versionName = "1.0.2"
 
 
 
@@ -34,7 +34,7 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -53,12 +53,14 @@ android {
         buildConfig = true
     }
 
-    kotlinOptions {
-        jvmTarget = "1.8"
-    }
-
     configurations.implementation{
         exclude(group = "com.intellij", module = "annotations")
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8
     }
 }
 
