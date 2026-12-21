@@ -61,7 +61,7 @@ class ScreenSettingFragment : Fragment() {
         binding.daysOfWeekStartSettingSwitch.isChecked = viewModel.firstDayOfWeekFlow.value == "Sun"
 
         binding.daysOfWeekStartSettingSwitch.setOnCheckedChangeListener(object : CompoundButton.OnCheckedChangeListener {
-            override fun onCheckedChanged(p0: CompoundButton?, p1: Boolean) {
+            override fun onCheckedChanged(p0: CompoundButton, p1: Boolean) {
 
                 if(p1) viewModel.saveFirstDayOfWeek("Sun")
                 else viewModel.saveFirstDayOfWeek("Mon")
