@@ -96,7 +96,7 @@ class TodoListCategoryInnerRecyclerAdapter(private val todoClickListener : TodoC
 
             binding.todoItemCheckBox.setOnCheckedChangeListener(object : CompoundButton.OnCheckedChangeListener {
                 override fun onCheckedChanged(
-                    p0: CompoundButton?,
+                    p0: CompoundButton,
                     p1: Boolean
                 ) {
 
