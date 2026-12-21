@@ -7,7 +7,6 @@
 
 import WidgetKit
 import SwiftUI
-import Shared
 
 //struct SimpleEntry: TimelineEntry {
 //    let date: Date
@@ -15,23 +14,7 @@ import Shared
 //}
 
 struct Provider: TimelineProvider {
-    
-    private let repository: WidgetRepository = {
-            // Xcode에서 설정한 App Group ID
-            let appGroupId = "com.garam.shared"
-            
-            // App Group의 공유 디렉토리 경로 가져오기
-            guard let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupId) else {
-                fatalError("App Group 경로를 찾을 수 없습니다. Xcode 설정을 확인하세요.")
-            }
-            
-            // 경로 문자열로 변환
-            
-            // Kotlin의 iosMain에 만든 함수 호출! -> DB 생성
-            let database = getDatabaseBuilder()
-            return WidgetRepository(database: database)
-        }()
-    
+
     func placeholder(in context: Context) -> SimpleEntry {
         SimpleEntry(date: Date(), emoji: "😀")
     }

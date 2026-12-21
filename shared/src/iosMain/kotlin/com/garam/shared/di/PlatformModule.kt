@@ -1,5 +1,7 @@
 package com.garam.shared.di
 
+import com.garam.shared.analytics.AnalyticsLogger
+import com.garam.shared.analytics.IosAnalyticsLogger
 import com.garam.shared.data.getDatabaseBuilder
 import com.garam.shared.data.source.TodoRepository
 import com.garam.shared.data.source.local.TodoDatabase
@@ -13,4 +15,6 @@ actual fun platformModule(): Module = module {
         val builder = getDatabaseBuilder()
         getTodoDatabase(builder)
     }
+
+    single<AnalyticsLogger> { IosAnalyticsLogger() }
 }

@@ -23,6 +23,10 @@ actual object AppPreferences {
         } else defaultValue
     }
 
+    actual fun contains(key: String): Boolean {
+        return defaults.objectForKey(key) != null
+    }
+
     actual fun clear() {
         val dict = defaults.dictionaryRepresentation()
         dict.keys.forEach { key ->

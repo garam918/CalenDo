@@ -21,7 +21,8 @@ actual fun rememberPermissionHandler(onResult: (PermissionStatus) -> Unit): Perm
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { isGranted ->
-            onResult(if (isGranted) PermissionStatus.GRANTED else PermissionStatus.DENIED)
+            val enabled = isGranted && AndroidNotificationPermissions.areAppNotificationsEnabled(context)
+            onResult(if (enabled) PermissionStatus.GRANTED else PermissionStatus.DENIED)
         }
     )
 
@@ -37,7 +38,12 @@ actual fun rememberPermissionHandler(onResult: (PermissionStatus) -> Unit): Perm
                         Manifest.permission.POST_NOTIFICATIONS
                     ) == PackageManager.PERMISSION_GRANTED
 
-                    if (isGranted) return PermissionStatus.GRANTED
+                    if (isGranted) {
+                        // 권한이 있어도 시스템 설정에서 앱 알림을 차단할 수 있다.
+                        return if (AndroidNotificationPermissions.areAppNotificationsEnabled(context)) {
+                            PermissionStatus.GRANTED
+                        } else PermissionStatus.DENIED
+                    }
 
                     // Android는 '거부'와 '아직 안 물어봄'을 완벽히 구분하기 까다롭지만,
                     // shouldShowRequestPermissionRationale 등을 활용할 수 있습니다.
@@ -52,8 +58,10 @@ actual fun rememberPermissionHandler(onResult: (PermissionStatus) -> Unit): Perm
 //                        Manifest.permission.POST_NOTIFICATIONS
 //                    ) == PackageManager.PERMISSION_GRANTED
                 } else {
-                    // Android 12 이하: 설치 시점에 권한이 자동 부여됨
-                    PermissionStatus.GRANTED
+                    // Android 12 이하: 런타임 권한은 없지만 시스템 설정에서 앱 알림을 차단할 수 있다.
+                    if (AndroidNotificationPermissions.areAppNotificationsEnabled(context)) {
+                        PermissionStatus.GRANTED
+                    } else PermissionStatus.DENIED
                 }
             }
 
@@ -66,13 +74,20 @@ actual fun rememberPermissionHandler(onResult: (PermissionStatus) -> Unit): Perm
                     ) == PackageManager.PERMISSION_GRANTED
 
                     if (hasPermission) {
-                        onResult(PermissionStatus.GRANTED) // 이미 권한 있음
+                        // 이미 권한 있음. 앱 알림 차단 여부는 별도로 확인한다.
+                        onResult(
+                            if (AndroidNotificationPermissions.areAppNotificationsEnabled(context)) PermissionStatus.GRANTED
+                            else PermissionStatus.DENIED
+                        )
                     } else {
                         launcher.launch(Manifest.permission.POST_NOTIFICATIONS) // 권한 요청 팝업 띄우기
                     }
                 } else {
-                    // Android 12 이하는 별도 권한 요청 없이 알림 가능
-                    onResult(PermissionStatus.GRANTED)
+                    // Android 12 이하는 런타임 권한이 없으므로 시스템 알림 설정만 확인한다.
+                    onResult(
+                        if (AndroidNotificationPermissions.areAppNotificationsEnabled(context)) PermissionStatus.GRANTED
+                        else PermissionStatus.DENIED
+                    )
                 }
             }
 
@@ -88,6 +103,25 @@ actual fun rememberPermissionHandler(onResult: (PermissionStatus) -> Unit): Perm
 
                 } catch (e: Exception) {
                     // 3. 모든 게 실패하면 일반 앱 정보 화면으로 이동
+                    openAppDetails(context)
+                }
+            }
+
+            override suspend fun areNotificationsEnabled(): Boolean =
+                AndroidNotificationPermissions.areAppNotificationsEnabled(context)
+
+            override fun canScheduleExactAlarms(): Boolean =
+                AndroidNotificationPermissions.canScheduleExactAlarms(context)
+
+            override fun openExactAlarmSettings() {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+                try {
+                    val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                } catch (e: Exception) {
                     openAppDetails(context)
                 }
             }

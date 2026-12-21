@@ -9,6 +9,8 @@ import com.garam.shared.data.GoalType
 import com.garam.shared.data.Todo
 import com.garam.shared.data.source.TodoRepository
 import com.garam.shared.data.source.local.LocalUserData
+import com.garam.shared.notification.PermissionStatus
+import com.garam.shared.notification.createAppNotificationController
 import com.garam.shared.notification.createNotificationScheduler
 import com.kizitonwose.calendar.core.now
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -216,6 +218,11 @@ class TodoViewModel(
         todoRepository.saveGoal(goal, currentUserData.value?.uid.toString())
 
         _currentGoal.value = goal
+    }
+
+    /** 최초 알림 권한 요청 결과. 허용된 경우에만 미설정 유형을 기본값으로 초기화하고 예약한다. */
+    fun applyInitialNotificationPermission(status: PermissionStatus) {
+        createAppNotificationController(todoRepository).onInitialPermissionResult(status)
     }
 
     fun setTodoPlanNoti() {

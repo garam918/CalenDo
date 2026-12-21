@@ -1,5 +1,6 @@
 package com.garam.shared.data
 
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 
 data class Todo(
@@ -35,4 +36,10 @@ enum class TodoStatus {
             return nameMap[name] ?: throw IllegalArgumentException("Invalid TodoStatus name: $name")
         }
     }
+}
+
+
+fun Todo.statusForDate(date: LocalDate): TodoStatus {
+    val key = date.toString()
+    return status?.get(key) ?: TodoStatus.NONE
 }

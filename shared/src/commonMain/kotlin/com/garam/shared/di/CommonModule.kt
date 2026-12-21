@@ -2,6 +2,8 @@ package com.garam.shared.di
 
 import com.garam.shared.auth.AuthRepository
 import com.garam.shared.auth.AuthRepositoryProvider
+import com.garam.shared.data.preferences.DefaultPreferencesRepository
+import com.garam.shared.data.preferences.PreferencesRepository
 import com.garam.shared.data.source.DefaultSettingRepository
 import com.garam.shared.data.source.DefaultTodoRepository
 import com.garam.shared.data.source.SettingRepository
@@ -27,14 +29,16 @@ fun commonModule(): Module = module {
     single<GoalDao> { get<TodoDatabase>().goalDao() }
     single<AccountDao> { get<TodoDatabase>().accountDao() }
     single<AuthRepository> { get<AuthRepositoryProvider>().get() }
+    single<PreferencesRepository> { get<DefaultPreferencesRepository>() }
     single<NetworkDataSource> { get<NetworkDataSourceProvider>().get(todoDao = get<TodoDatabase>().todoDao()) }
     single<TodoRepository> { get<DefaultTodoRepository>() }
     single<SettingRepository> { get<DefaultSettingRepository>() }
     singleOf(::AuthRepositoryProvider)
     factory { TodoViewModel(get(), get()) }
-    factory { LoginViewModel(get(), get(), get(), get(), get()) }
+    factory { LoginViewModel(get(), get(), get(), get(), get(), get()) }
     factory { SettingViewModel( get(), get(), get(), get(), get() ) }
     singleOf(::NetworkDataSourceProvider)
+    singleOf(::DefaultPreferencesRepository)
     singleOf(::DefaultTodoRepository)
     singleOf(::DefaultSettingRepository)
 }

@@ -14,8 +14,8 @@ import kotlin.time.ExperimentalTime
 @OptIn(ExperimentalTime::class)
 class WidgetRepository(private val database: TodoDatabase) {
 
-    suspend fun getWidgetData(): List<Todo> {
-        val todos = database.todoDao().getAllTodoList("").first()
+    suspend fun getWidgetData(uid: String): List<Todo> {
+        val todos = database.todoDao().getAllTodoList(uid).first()
 
         val wholeTodos = todos.map { it.toExternal() }
 //        val todayTodos = filterTodosByDate( todos = wholeTodos.filter { it.categoryId != null }, LocalDate.now())

@@ -14,7 +14,9 @@ import com.garam.shared.data.source.network.NetworkDataSource
 import com.garam.shared.data.toExternal
 import com.garam.shared.data.toLocal
 import com.garam.shared.data.toNetwork
-import com.garam.shared.notification.createNotificationScheduler
+import com.garam.shared.notification.NotificationType
+import com.garam.shared.notification.NotificationTypeState
+import com.garam.shared.notification.createAppNotificationController
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -88,42 +90,26 @@ class SettingViewModel(
 
     }
 
-    fun setNotification(type: String, time: String) {
+    private val notificationController by lazy { createAppNotificationController(todoRepository) }
 
-        val scheduler = createNotificationScheduler(todoRepository)
+    fun notificationState(type: NotificationType): NotificationTypeState =
+        notificationController.state(type)
 
-        val amPm = time.split(" ")[0]
-        val timeText = time.split(" ")[1]
+    /** 시간을 저장하고, 켜진 유형만 다시 예약한다. 잘못된 시간이면 null. */
+    fun updateNotificationTime(
+        type: NotificationType,
+        time: String,
+        notificationsAllowed: Boolean,
+    ): NotificationTypeState? = notificationController.updateTime(type, time, notificationsAllowed)
 
-        val hour = timeText.split(":")[0].toInt()
-        val minute = timeText.split(":")[1].toInt()
+    fun setNotificationEnabled(
+        type: NotificationType,
+        enabled: Boolean,
+        notificationsAllowed: Boolean,
+    ): NotificationTypeState = notificationController.setEnabled(type, enabled, notificationsAllowed)
 
-
-        when(type) {
-            "Todo" -> scheduler.scheduleDailyNotification("TodoNoti",type, hour = if(amPm == "오후") {
-                if(hour == 12) hour
-                else hour + 12
-            }  else hour, minute = minute)
-            "Plan" -> scheduler.scheduleDailyNotification("PlanNoti",type, hour = if(amPm == "오후") {
-                if(hour == 12) hour
-                else hour + 12
-            }  else hour, minute = minute)
-        }
-
-
+    /** 시스템 설정에서 돌아왔을 때 켜진 유형만 예약에 반영한다. */
+    fun syncNotifications(notificationsAllowed: Boolean) {
+        notificationController.syncEnabled(notificationsAllowed)
     }
-
-    fun cancelNotification(type: String) {
-
-        val scheduler = createNotificationScheduler(todoRepository)
-
-        when(type) {
-            "Todo" -> scheduler.cancelNotification("TodoNoti")
-            "Plan" -> scheduler.cancelNotification("PlanNoti")
-        }
-
-
-    }
-
-
 }

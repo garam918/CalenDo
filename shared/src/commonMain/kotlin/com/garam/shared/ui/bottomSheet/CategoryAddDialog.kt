@@ -2,11 +2,9 @@ package com.garam.shared.ui.bottomSheet
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,8 +45,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -107,10 +108,10 @@ fun CategoryAddDialog(
     var isFocused by remember { mutableStateOf(false) }
 
     val keyboardController = LocalSoftwareKeyboardController.current
+    val keyboardDismissFocusRequester = remember { FocusRequester() }
 
     val dismissFocus: () -> Unit = {
-        println("dismiss")
-
+        keyboardDismissFocusRequester.requestFocus()
         keyboardController?.hide()
         focusManager.clearFocus(force = true)
     }
@@ -176,20 +177,28 @@ fun CategoryAddDialog(
         sheetGesturesEnabled = false
     ) {
 
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(pass = PointerEventPass.Initial)
+                        dismissFocus()
+                    }
+                }
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(1.dp)
+                    .focusRequester(keyboardDismissFocusRequester)
+                    .focusable()
+            )
+
         LazyColumn(modifier = Modifier
             .fillMaxWidth()
             .wrapContentSize()
 //            .background(shape = MaterialTheme.shapes.large, color = mainBackgroundColor)
             .padding(start = 24.dp, end = 24.dp, top = 12.dp)
-            .pointerInput(Unit) {
-                detectTapGestures(onTap = {
-                    println(isFocused)
-                    if (isFocused) {
-                        focusManager.clearFocus(force = true)
-//                        keyboardController?.hide()
-                    }
-                })
-            }
 //            .pointerInput(Unit) {
 //                detectTapGestures(onTap = {
 //                    if (isFocused) {
@@ -500,6 +509,7 @@ fun CategoryAddDialog(
             }
 
 
+        }
         }
     }
 }

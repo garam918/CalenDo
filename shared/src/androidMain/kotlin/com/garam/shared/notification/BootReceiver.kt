@@ -4,52 +4,21 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import com.garam.shared.data.AppPreferences
 
+/**
+ * 재부팅 후 켜진 유형만 저장된 시각으로 복구한다.
+ * Compose·Activity·로그인 화면에 의존하지 않으며, 앱 알림이 차단되어 있으면 예약하지 않는다(허용 후 동기화 경로에서 복구).
+ * 유형별로 독립 처리하므로 한 유형의 잘못된 설정이 다른 유형의 복구를 막지 않는다.
+ */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
 
-            val scheduler = AndroidNotificationScheduler(context)
-
-            val isTodoNoti = AppPreferences.getBoolean("todo_noti",false)
-            val isAllDayPlanNoti = AppPreferences.getBoolean("plan_noti",false)
-
-
-            Log.e("Boot Receiver", "$isTodoNoti")
-            Log.e("Boot Receiver", "$isAllDayPlanNoti")
-
-            if(isTodoNoti) {
-                val todoNotiTime = AppPreferences.getString("todo_noti_time", "오전 09:00") ?: "오전 09:00"
-
-                val amPm = todoNotiTime.split(" ")[0]
-                val timeText = todoNotiTime.split(" ")[1]
-
-                val hour = timeText.split(":")[0].toInt()
-                val minute = timeText.split(":")[1].toInt()
-
-                scheduler.scheduleDailyNotification(id = "TodoNoti", type = "Todo", hour = if(amPm == "오후") {
-                    if(hour == 12) hour
-                    else hour + 12
-                }  else hour, minute = minute)
-            }
-
-            if(isAllDayPlanNoti) {
-                val allDayPlanNotiTime = AppPreferences.getString("plan_noti_time", "오전 09:00") ?: "오전 09:00"
-
-                val amPm = allDayPlanNotiTime.split(" ")[0]
-                val timeText = allDayPlanNotiTime.split(" ")[1]
-
-                val hour = timeText.split(":")[0].toInt()
-                val minute = timeText.split(":")[1].toInt()
-
-                scheduler.scheduleDailyNotification(id = "PlanNoti", type = "Plan", hour = if(amPm == "오후") {
-                    if(hour == 12) hour
-                    else hour + 12
-                }  else hour, minute = minute)
-
-            }
-
+        try {
+            val result = AndroidNotificationSync.restoreAfterBoot(context)
+            Log.d("BootReceiver", "restore result: $result")
+        } catch (e: Exception) {
+            Log.e("BootReceiver", "Failed to restore notifications", e)
         }
     }
 }

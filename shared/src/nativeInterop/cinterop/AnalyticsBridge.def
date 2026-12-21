@@ -1,0 +1,4 @@
+language = Objective-C
+headers = AnalyticsBridge.h
+package = com.garam.todolist.analytics
+compilerOpts = -I src/nativeInterop/cinterop
