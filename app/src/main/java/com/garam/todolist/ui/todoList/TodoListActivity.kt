@@ -996,7 +996,7 @@ class TodoListActivity : AppCompatActivity(), CategoryClickListener, TodoClickLi
 
         planAddDialogView.planAllDaySettingSwitch.setOnCheckedChangeListener(object :
             CompoundButton.OnCheckedChangeListener {
-            override fun onCheckedChanged(p0: CompoundButton?, p1: Boolean) {
+            override fun onCheckedChanged(p0: CompoundButton, p1: Boolean) {
                 if (planAddDialogView.planTitleEditText.isFocused) {
                     bottomSheetDialog.setupHideKeyboardOnTouchOutside(planAddDialogView.planTitleEditText)
                 }
@@ -2109,7 +2109,7 @@ class TodoListActivity : AppCompatActivity(), CategoryClickListener, TodoClickLi
 
         todoRepeatDialogView.todoRepeatEndDateSwitch.setOnCheckedChangeListener(object :
             CompoundButton.OnCheckedChangeListener {
-            override fun onCheckedChanged(p0: CompoundButton?, p1: Boolean) {
+            override fun onCheckedChanged(p0: CompoundButton, p1: Boolean) {
 
                 if (p1) {
                     todoRepeatDialogView.todoRepeatEndDateSettingText.visibility = View.VISIBLE
