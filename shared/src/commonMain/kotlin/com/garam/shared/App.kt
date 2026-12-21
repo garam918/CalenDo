@@ -23,9 +23,7 @@ fun App() {
     val currentUser = repo.get().currentUser()
 
     val isLoggedIn = remember { mutableStateOf(currentUser != null) }
-
-    val settingViewModel: SettingViewModel = koinViewModel()
-
+//    val isLoggedIn = remember { mutableStateOf(false) }
 
     NavHost(
         navController = navController,
@@ -65,8 +63,7 @@ fun App() {
         composable("setting") {
             SettingMainScreen(
                 rootNavController = navController,
-                onBackToMain = { navController.popBackStack() },
-                settingViewModel = settingViewModel
+                onBackToMain = { navController.popBackStack() }
             )
         }
 

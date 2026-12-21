@@ -52,7 +52,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import com.garam.shared.data.AppPreferences
+import com.garam.shared.data.preferences.PreferencesRepository
 import com.garam.shared.data.Category
 import com.garam.shared.ui.bottomSheet.CategoryAddDialog
 import com.garam.shared.ui.toolTip.CustomCoachmarkTooltip
@@ -70,12 +70,14 @@ import org.jetbrains.compose.resources.painterResource
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
+import org.koin.compose.koinInject
 
 @Composable
 fun SettingCategoryManageScreen(viewModel: SettingViewModel, onBackClick: () -> Unit) {
 
 
-    val isShowCategoryToolTip = AppPreferences.getBoolean("CategoryToolTip", false)
+    val preferencesRepository: PreferencesRepository = koinInject()
+    val isShowCategoryToolTip = preferencesRepository.getBoolean("CategoryToolTip", false)
     val categoryList by viewModel.categories.collectAsState()
     var testItemList by remember {
         mutableStateOf(categoryList.sortedBy { it.index }.toMutableList())
@@ -275,7 +277,7 @@ fun SettingCategoryManageScreen(viewModel: SettingViewModel, onBackClick: () -> 
                         .clickable { showTooltip = false } // 툴팁 클릭 시 숨기기
                 )
 
-                AppPreferences.setBoolean("CategoryToolTip", true)
+                preferencesRepository.setBoolean("CategoryToolTip", true)
             }
         }
 

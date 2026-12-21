@@ -16,6 +16,8 @@ import com.garam.shared.data.source.network.NetworkDataSource
 import com.garam.shared.data.toLocal
 import com.garam.shared.data.toNetwork
 import com.kizitonwose.calendar.core.now
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
@@ -30,8 +32,24 @@ class LoginViewModel(
     private val categoryDao : CategoryDao,
     private val accountDao: AccountDao,
     private val todoRepository : TodoRepository,
-    private val firebaseRepo: NetworkDataSource
+    private val firebaseRepo: NetworkDataSource,
+    private val authRepository: AuthRepository,
 ) : ViewModel() {
+
+    private val _userInfo = MutableStateFlow<LocalUserData?>(null)
+    val userInfo = _userInfo.asStateFlow()
+
+    init {
+
+//        getCurrentUser()
+
+    }
+
+    fun getCurrentUser() {
+
+        _userInfo.value = authRepository.currentUser()
+
+    }
 
     val category = Category(
         categoryId = Uuid.random().toString(),

@@ -3,7 +3,10 @@ package com.garam.shared.ui.bottomSheet
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,10 +49,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.consumeDownChange
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -59,6 +63,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.garam.shared.analytics.AnalyticsLogger
 import com.garam.shared.data.CategoryIconType
 import com.garam.shared.data.Todo
 import com.garam.shared.ui.dialog.DeleteDialog
@@ -87,11 +92,13 @@ import com.garam.todolist.bottom_sheet_close_icon
 import com.garam.todolist.plan_expand_icon
 import com.garam.todolist.todo_delete_icon
 import com.garam.todolist.week_goal_expand_icon
+import dev.gitlive.firebase.Firebase
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.painterResource
+import org.koin.compose.koinInject
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlin.uuid.ExperimentalUuidApi
@@ -113,6 +120,9 @@ fun PlanEditDialog(
         skipPartiallyExpanded = true
     )
     var planTitleText by remember { mutableStateOf(plan?.title ?: "") }
+
+    val analyticsLogger: AnalyticsLogger = koinInject()
+
 
     var iconExpandState by remember { mutableStateOf(false) }
     var colorExpandState by remember { mutableStateOf(false) }
@@ -141,6 +151,12 @@ fun PlanEditDialog(
 
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val keyboardDismissFocusRequester = remember { FocusRequester() }
+    val dismissKeyboard = {
+        keyboardDismissFocusRequester.requestFocus()
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
 
     var selectedIcon by remember { mutableStateOf(plan?.icon ?: CategoryIconType.HOME) }
     var selectedColor by remember { mutableStateOf(plan?.color ?: "default_color_1") }
@@ -189,37 +205,19 @@ fun PlanEditDialog(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-//                .pointerInput(Unit) {
-//                    awaitPointerEventScope {
-//                        // 지속적으로 포인터 이벤트를 기다립니다.
-//                        while (true) {
-//                            val event = awaitPointerEvent()
-//
-//                            // DOWN 이벤트가 발생했을 때
-//                            if (event.type == PointerEventType.Press) {
-//                                // 텍스트 필드가 포커스를 가지고 있을 때만 처리합니다.
-////                            if (focusManager.focusedChild != null) {
-//                                // 1. 이벤트의 소비 상태를 확인하지 않고 강제로 DOWN 이벤트를 소비합니다.
-//                                //    이렇게 하면 텍스트 필드나 버튼으로 이벤트가 전달되지 않습니다.
-//                                event.changes.forEach { it.consumeDownChange() }
-//
-//                                // 2. 포커스 해제 및 키보드 숨김
-//                                keyboardController?.hide()
-//                                focusManager.clearFocus(force = true)
-////                            }
-//                            }
-//                        }
-//                    }
-//                }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) {
-                    // TextField 가 아닌 곳 터치 → 키보드 내림
-                    focusManager.clearFocus(force = true)
-                    keyboardController?.hide()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(pass = PointerEventPass.Initial)
+                        dismissKeyboard()
+                    }
                 }
         ) {
+            Box(
+                modifier = Modifier
+                    .size(1.dp)
+                    .focusRequester(keyboardDismissFocusRequester)
+                    .focusable()
+            )
 
             LazyColumn(
                 modifier = Modifier.fillMaxWidth()
@@ -267,24 +265,29 @@ fun PlanEditDialog(
 
                         TextButton(
                             onClick = {
-                                if (plan == null) onSave(
-                                    Todo(
-                                        id = Uuid.random().toString(),
-                                        categoryId = null,
-                                        title = planTitleText,
-                                        startDate = selectedDate.toString(),
-                                        endDate = selectedDate.toString(),
-                                        repeatRule = repeatRule,
-                                        status = null,
-                                        priority = false,
-                                        memo = "",
-                                        icon = selectedIcon,
-                                        color = selectedColor,
-                                        startTime = startTime,
-                                        index = 0,
-                                        savedTime = Clock.System.now().epochSeconds
+                                if (plan == null) {
+//                                    Firebase.analytics.logEvent("schedule_created")
+//                                    analyticsLogger.logEvent("todo_created")
+
+                                    onSave(
+                                        Todo(
+                                            id = Uuid.random().toString(),
+                                            categoryId = null,
+                                            title = planTitleText,
+                                            startDate = selectedDate.toString(),
+                                            endDate = selectedDate.toString(),
+                                            repeatRule = repeatRule,
+                                            status = null,
+                                            priority = false,
+                                            memo = "",
+                                            icon = selectedIcon,
+                                            color = selectedColor,
+                                            startTime = startTime,
+                                            index = 0,
+                                            savedTime = Clock.System.now().epochSeconds
+                                        )
                                     )
-                                ) else onSave(
+                                } else onSave(
                                     plan.copy(
                                         title = planTitleText,
                                         repeatRule = repeatRule,

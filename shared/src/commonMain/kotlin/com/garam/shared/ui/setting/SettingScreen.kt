@@ -74,12 +74,13 @@ import com.garam.todolist.setting_version_icon
 import com.garam.todolist.terms_of_use_string
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun SettingMainScreen(
     rootNavController: NavController,
     onBackToMain: () -> Unit,
-    settingViewModel: SettingViewModel
+    settingViewModel: SettingViewModel = koinViewModel()
 ) {
 
     val settingNavController = rememberNavController()
