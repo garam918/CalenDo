@@ -86,7 +86,7 @@ class TodoListInGoalRecyclerAdapter(private val todoClickListener : TodoClickLis
 
             binding.todoItemCheckBox.setOnCheckedChangeListener(object : CompoundButton.OnCheckedChangeListener {
                 override fun onCheckedChanged(
-                    p0: CompoundButton?,
+                    p0: CompoundButton,
                     p1: Boolean
                 ) {
                     todoClickListener.todoCheckBoxClick(todo.copy(title = binding.todoItemTitleEditText.text.toString()), absoluteAdapterPosition)
