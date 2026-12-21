@@ -1,5 +1,6 @@
 package com.garam.shared.ui.setting
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,8 +44,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.garam.shared.data.AppPreferences
+import com.garam.shared.notification.NotificationTimeFormat
+import com.garam.shared.notification.NotificationType
+import com.garam.shared.notification.NotificationTypeState
+import com.garam.shared.notification.PermissionRestoreTracker
 import com.garam.shared.notification.PermissionStatus
-import com.garam.shared.notification.createNotificationScheduler
+import com.garam.shared.notification.createAlarmeePlatformConfiguration
 import com.garam.shared.notification.rememberPermissionHandler
 import com.garam.shared.platform
 import com.garam.shared.util.resources.colorGray0
@@ -59,9 +65,24 @@ import com.garam.shared.util.resources.subColor
 import com.garam.shared.util.uiComponent.CustomTimePicker
 import com.garam.todolist.Res
 import com.garam.todolist.setting_next_icon
+import com.tweener.alarmee.AlarmeeService
+import com.tweener.alarmee.model.Alarmee
+import com.tweener.alarmee.model.AndroidNotificationConfiguration
+import com.tweener.alarmee.model.AndroidNotificationPriority
+import com.tweener.alarmee.model.IosNotificationConfiguration
+import com.tweener.alarmee.model.RepeatInterval
+import com.tweener.alarmee.rememberAlarmeeService
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.painterResource
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.ExperimentalTime
+import kotlin.uuid.ExperimentalUuidApi
 
+@OptIn(ExperimentalUuidApi::class)
 @Composable
 fun SettingNotificationSettingScreen(viewModel: SettingViewModel, onBackClick: () -> Unit) {
 
@@ -69,40 +90,73 @@ fun SettingNotificationSettingScreen(viewModel: SettingViewModel, onBackClick: (
 
     var isNotificationGrantedStatus by remember { mutableStateOf(PermissionStatus.NOT_DETERMINED) }
 
+    // OS 수준 앱 알림 허용 여부와 정확한 알람 권한은 각각 확인한다.
+    var notificationsAllowed by remember { mutableStateOf(true) }
+    var canScheduleExactAlarms by remember { mutableStateOf(true) }
+
+    // 스위치는 저장된 활성 상태를 표시한다.
+    var todoState by remember { mutableStateOf(viewModel.notificationState(NotificationType.TODO)) }
+    var planState by remember { mutableStateOf(viewModel.notificationState(NotificationType.PLAN)) }
+
+    fun updateState(state: NotificationTypeState, type: NotificationType) {
+        when (type) {
+            NotificationType.TODO -> todoState = state
+            NotificationType.PLAN -> planState = state
+        }
+    }
+
+    fun reloadStates() {
+        todoState = viewModel.notificationState(NotificationType.TODO)
+        planState = viewModel.notificationState(NotificationType.PLAN)
+    }
+
     val permissionHandler = rememberPermissionHandler { isGranted ->
         isNotificationGrantedStatus = isGranted
     }
 
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        scope.launch {
-            isNotificationGrantedStatus = permissionHandler.checkPermissionStatus()
+    // 화면 진입/복귀마다 재예약하지 않고, 권한이 false -> true 로 복구됐을 때만 동기화한다.
+    val permissionRestoreTracker = remember { PermissionRestoreTracker() }
+
+    suspend fun refreshSystemStatus() {
+        isNotificationGrantedStatus = permissionHandler.checkPermissionStatus()
+        notificationsAllowed = permissionHandler.areNotificationsEnabled()
+        canScheduleExactAlarms = permissionHandler.canScheduleExactAlarms()
+
+        // 시스템 설정에서 알림(또는 정확한 알람)을 다시 허용하고 돌아오면 켜진 유형만 예약에 반영한다.
+        val restored = permissionRestoreTracker.shouldSyncOnResume(notificationsAllowed, canScheduleExactAlarms)
+        if (platform() != "iOS" && restored) {
+            viewModel.syncNotifications(notificationsAllowed = true)
         }
+        reloadStates()
     }
 
-    LaunchedEffect(Unit) {
-        isNotificationGrantedStatus = permissionHandler.checkPermissionStatus()
+    // ON_RESUME 은 최초 컴포지션과 매 복귀 시 모두 호출된다.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch {
+            refreshSystemStatus()
+        }
     }
 
     var pushNotificationTimeSettingBottomSheet by remember { mutableStateOf(false) }
 
-    var savedTodoNotiTime by remember {
-        mutableStateOf(
-            AppPreferences.getString(
-                "todo_noti_time",
-                ""
-            )
-        )
-    }
-    var savedPlanNotiTime by remember {
-        mutableStateOf(
-            AppPreferences.getString(
-                "plan_noti_time",
-                ""
-            )
-        )
+    var customTimeType by remember { mutableStateOf("Todo") }
+
+    val alarmService : AlarmeeService = rememberAlarmeeService(
+        platformConfiguration = createAlarmeePlatformConfiguration()
+    )
+
+    fun onTimeSelected(typeName: String, time: String) {
+        val type = NotificationType.from(typeName) ?: return
+        val state = viewModel.updateNotificationTime(type, time, notificationsAllowed) ?: return
+        updateState(state, type)
+        // iOS 는 기존 Alarmee 예약 흐름을 유지한다.
+        if (platform() == "iOS") setNotification(alarmService, type.typeName, state.timeText)
     }
 
-    var customTimeType by remember { mutableStateOf("Todo") }
+    fun onEnabledChanged(typeName: String, enabled: Boolean) {
+        val type = NotificationType.from(typeName) ?: return
+        updateState(viewModel.setNotificationEnabled(type, enabled, notificationsAllowed), type)
+    }
 
     PushNotificationTimeBottomSheet(
         type = customTimeType,
@@ -112,23 +166,7 @@ fun SettingNotificationSettingScreen(viewModel: SettingViewModel, onBackClick: (
 
         },
         onSave = { type, time ->
-
-            val key = when (type) {
-                "Todo" -> "todo_noti_time"
-                "Plan" -> "plan_noti_time"
-                else -> "todo_noti_time"
-
-            }
-            AppPreferences.setString(key, time)
-
-            when (type) {
-                "Todo" -> savedTodoNotiTime = time
-                "Plan" -> savedPlanNotiTime = time
-                else -> savedTodoNotiTime = time
-            }
-
-            viewModel.cancelNotification(type)
-            viewModel.setNotification(type, time)
+            onTimeSelected(type, time)
         }
     )
 
@@ -186,10 +224,24 @@ fun SettingNotificationSettingScreen(viewModel: SettingViewModel, onBackClick: (
 
         HorizontalDivider(modifier = Modifier.height(1.dp), color = colorGray100.copy(alpha = 0.1f))
 
+        if (platform() != "iOS" && !notificationsAllowed) {
+            NotificationStatusMessage(
+                text = "앱 알림이 차단되어 있어요. 설정에서 알림을 허용하면 켜둔 알림이 다시 예약돼요.",
+                onClick = { permissionHandler.openAppSettings() }
+            )
+        } else if (platform() != "iOS" && !canScheduleExactAlarms) {
+            NotificationStatusMessage(
+                text = "정확한 알람 권한이 없어 알림이 조금 늦게 올 수 있어요. 눌러서 권한을 허용해 주세요.",
+                onClick = { permissionHandler.openExactAlarmSettings() }
+            )
+        }
+
         Spacer(modifier = Modifier.height(10.dp))
 
         DrawNotificationMenu(
-            viewModel, type = "Todo", savedTime = savedTodoNotiTime.toString(),
+            type = "Todo", state = todoState,
+            onEnabledChange = { enabled -> onEnabledChanged("Todo", enabled) },
+            onPresetTimeClick = { time -> onTimeSelected("Todo", time) },
             onCustomTimeClick = { type ->
                 customTimeType = type
                 pushNotificationTimeSettingBottomSheet = true
@@ -198,7 +250,9 @@ fun SettingNotificationSettingScreen(viewModel: SettingViewModel, onBackClick: (
         Spacer(modifier = Modifier.height(10.dp))
 
         DrawNotificationMenu(
-            viewModel, type = "Plan", savedTime = savedPlanNotiTime.toString(),
+            type = "Plan", state = planState,
+            onEnabledChange = { enabled -> onEnabledChanged("Plan", enabled) },
+            onPresetTimeClick = { time -> onTimeSelected("Plan", time) },
             onCustomTimeClick = { type ->
                 customTimeType = type
                 pushNotificationTimeSettingBottomSheet = true
@@ -217,9 +271,35 @@ fun SettingNotificationSettingScreen(viewModel: SettingViewModel, onBackClick: (
 }
 
 @Composable
+private fun NotificationStatusMessage(text: String, onClick: () -> Unit) {
+    Text(
+        text = text,
+        fontFamily = fontFamily(),
+        fontSize = 12.sp,
+        color = colorGray60,
+        fontWeight = FontWeight.Normal,
+        modifier = Modifier.fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    )
+}
+
+/** 프리셋 칩 인덱스. 저장된 시간을 정규화해 비교하므로 `오전 9:00` 도 `오전 9시` 칩으로 표시된다. */
+internal fun notificationPresetIndex(timeText: String): Int =
+    when (NotificationTimeFormat.normalize(timeText)) {
+        "오전 09:00" -> 0
+        "오후 12:00" -> 1
+        "오후 09:00" -> 2
+        else -> 3
+    }
+
+@Composable
 fun DrawNotificationMenu(
-    viewModel: SettingViewModel, type: String, savedTime: String,
-    onCustomTimeClick: (String) -> Unit
+    type: String,
+    state: NotificationTypeState,
+    onEnabledChange: (Boolean) -> Unit,
+    onPresetTimeClick: (String) -> Unit,
+    onCustomTimeClick: (String) -> Unit,
 ) {
 
     val timeDefaultButtonModifier = Modifier
@@ -229,35 +309,13 @@ fun DrawNotificationMenu(
         .background(color = Color.White)
 
     val timeSelectedButtonModifier = Modifier
+        .wrapContentSize()
         .background(color = Color.Black, shape = RoundedCornerShape(30.dp))
 
-    var isChecked by remember { mutableStateOf(savedTime.isNotBlank()) }
-
-    LaunchedEffect(savedTime) {
-
-        isChecked = savedTime.isNotBlank()
-
-    }
-
-    var savedNotificationTime by remember { mutableStateOf(savedTime) }
-
-    LaunchedEffect(savedTime) {
-
-        savedNotificationTime = savedTime
-
-    }
-
-
-    var selectedIndex by remember {
-        mutableStateOf(
-            when (savedTime) {
-                "오전 09:00" -> 0
-                "오후 12:00" -> 1
-                "오후 09:00" -> 2
-                else -> 3
-            }
-        )
-    }
+    // 저장된 활성 상태와 시간에서만 파생한다(시간 문자열 유무로 스위치를 판단하지 않는다).
+    val isChecked = state.enabled
+    val savedNotificationTime = state.timeText
+    val selectedIndex = notificationPresetIndex(savedNotificationTime)
 
     Column(
         modifier = Modifier.fillMaxWidth()
@@ -312,21 +370,9 @@ fun DrawNotificationMenu(
             }
 
             Switch(
-                onCheckedChange = {
-                    isChecked = it
-
-                    if (!isChecked) {
-                        when (type) {
-                            "Todo" -> AppPreferences.setBoolean("todo_noti", false)
-                            "Plan" -> AppPreferences.setBoolean("plan_noti", false)
-                        }
-                    } else {
-                        when (type) {
-                            "Todo" -> AppPreferences.setBoolean("todo_noti", true)
-                            "Plan" -> AppPreferences.setBoolean("plan_noti", true)
-                        }
-                    }
-                    // 일정 or 할일 알림 안뜨게
+                onCheckedChange = { checked ->
+                    // 켜면 마지막 유효 시간으로 예약, 끄면 false 를 먼저 저장한 뒤 예약 취소
+                    onEnabledChange(checked)
 
                 }, checked = isChecked,
                 colors = SwitchDefaults.colors(
@@ -354,28 +400,26 @@ fun DrawNotificationMenu(
         if (isChecked) {
             Spacer(modifier = Modifier.height(16.dp))
 
-            Row() {
+            Row(modifier = Modifier.fillMaxWidth()) {
 
                 TextButton(
                     onClick = {
-                        selectedIndex = 0
-                        AppPreferences.setString(
-                            when (type) {
-                                "Todo" -> "todo_noti_time"
-                                "Plan" -> "plan_noti_time"
-                                else -> "todo_noti_time"
+                        onPresetTimeClick("오전 09:00")
 
-                            }, "오전 09:00"
-                        )
-                        savedNotificationTime = "오전 09:00"
-                        viewModel.cancelNotification(type)
-                        viewModel.setNotification(type, "오전 09:00")
                     },
-                    modifier = if (selectedIndex == 0) timeSelectedButtonModifier else timeDefaultButtonModifier
+                    shape = RoundedCornerShape(30.dp),
+                    border = if(selectedIndex == 0) null else BorderStroke(width = 1.dp, color = colorGray30),
+                    colors = ButtonColors(
+                        contentColor = if (selectedIndex == 0) Color.Black else Color.White,
+                        containerColor = if (selectedIndex == 0) Color.Black else Color.White,
+                        disabledContentColor = if (selectedIndex == 0) Color.Black else Color.White,
+                        disabledContainerColor = if (selectedIndex == 0) Color.Black else Color.White
+                    ),
+//                    modifier = if (selectedIndex == 0) timeSelectedButtonModifier else timeDefaultButtonModifier
                 ) {
                     Text(
                         "오전 9시", color = if (selectedIndex == 0) Color.White else colorGray80,
-                        fontFamily = fontFamily(), fontWeight = FontWeight.Normal, fontSize = 14.sp
+                        fontFamily = fontFamily(), fontWeight = FontWeight.Normal, fontSize = 12.sp
                     )
                 }
 
@@ -383,26 +427,21 @@ fun DrawNotificationMenu(
 
                 TextButton(
                     onClick = {
-                        selectedIndex = 1
-                        AppPreferences.setString(
-                            when (type) {
-                                "Todo" -> "todo_noti_time"
-                                "Plan" -> "plan_noti_time"
-                                else -> "todo_noti_time"
-
-                            }, "오후 12:00"
-                        )
-
-                        savedNotificationTime = "오후 12:00"
-
-                        viewModel.cancelNotification(type)
-                        viewModel.setNotification(type, "오후 12:00")
+                        onPresetTimeClick("오후 12:00")
                     },
-                    modifier = if (selectedIndex == 1) timeSelectedButtonModifier else timeDefaultButtonModifier
+                    shape = RoundedCornerShape(30.dp),
+                    border = if(selectedIndex == 1) null else BorderStroke(width = 1.dp, color = colorGray30),
+                    colors = ButtonColors(
+                        contentColor = if (selectedIndex == 1) Color.Black else Color.White,
+                        containerColor = if (selectedIndex == 1) Color.Black else Color.White,
+                        disabledContentColor = if (selectedIndex == 1) Color.Black else Color.White,
+                        disabledContainerColor = if (selectedIndex == 1) Color.Black else Color.White
+                    ),
+//                    modifier = if (selectedIndex == 1) timeSelectedButtonModifier else timeDefaultButtonModifier
                 ) {
                     Text(
                         "오후 12시", color = if (selectedIndex == 1) Color.White else colorGray80,
-                        fontFamily = fontFamily(), fontWeight = FontWeight.Normal, fontSize = 14.sp
+                        fontFamily = fontFamily(), fontWeight = FontWeight.Normal, fontSize = 12.sp
                     )
                 }
 
@@ -410,26 +449,22 @@ fun DrawNotificationMenu(
 
                 TextButton(
                     onClick = {
-                        selectedIndex = 2
-                        AppPreferences.setString(
-                            when (type) {
-                                "Todo" -> "todo_noti_time"
-                                "Plan" -> "plan_noti_time"
-                                else -> "todo_noti_time"
+                        onPresetTimeClick("오후 09:00")
 
-                            }, "오후 09:00"
-                        )
-
-                        savedNotificationTime = "오후 09:00"
-
-                        viewModel.cancelNotification(type)
-                        viewModel.setNotification(type, "오후 09:00")
                     },
-                    modifier = if (selectedIndex == 2) timeSelectedButtonModifier else timeDefaultButtonModifier
+                    shape = RoundedCornerShape(30.dp),
+                    border = if(selectedIndex == 2) null else BorderStroke(width = 1.dp, color = colorGray30),
+                    colors = ButtonColors(
+                        contentColor = if (selectedIndex == 2) Color.Black else Color.White,
+                        containerColor = if (selectedIndex == 2) Color.Black else Color.White,
+                        disabledContentColor = if (selectedIndex == 2) Color.Black else Color.White,
+                        disabledContainerColor = if (selectedIndex == 2) Color.Black else Color.White
+                    ),
+//                    modifier = if (selectedIndex == 2) timeSelectedButtonModifier else timeDefaultButtonModifier
                 ) {
                     Text(
                         "오후 9시", color = if (selectedIndex == 2) Color.White else colorGray80,
-                        fontFamily = fontFamily(), fontWeight = FontWeight.Normal, fontSize = 14.sp
+                        fontFamily = fontFamily(), fontWeight = FontWeight.Normal, fontSize = 12.sp
                     )
                 }
 
@@ -437,14 +472,22 @@ fun DrawNotificationMenu(
 
                 TextButton(
                     onClick = {
-                        selectedIndex = 3
+                        // 저장했을 때만 선택 상태가 바뀐다.
                         onCustomTimeClick(type)
                     },
-                    modifier = if (selectedIndex == 3) timeSelectedButtonModifier else timeDefaultButtonModifier
+                    shape = RoundedCornerShape(30.dp),
+                    border = if(selectedIndex == 3) null else BorderStroke(width = 1.dp, color = colorGray30),
+                    colors = ButtonColors(
+                        contentColor = if (selectedIndex == 3) Color.Black else Color.White,
+                        containerColor = if (selectedIndex == 3) Color.Black else Color.White,
+                        disabledContentColor = if (selectedIndex == 3) Color.Black else Color.White,
+                        disabledContainerColor = if (selectedIndex == 3) Color.Black else Color.White
+                    ),
+//                    modifier = if (selectedIndex == 3) timeSelectedButtonModifier else timeDefaultButtonModifier
                 ) {
                     Text(
                         "직접 설정", color = if (selectedIndex == 3) Color.White else colorGray80,
-                        fontFamily = fontFamily(), fontWeight = FontWeight.Normal, fontSize = 14.sp,
+                        fontFamily = fontFamily(), fontWeight = FontWeight.Normal, fontSize = 12.sp,
                     )
                 }
             }
@@ -467,6 +510,15 @@ fun PushNotificationTimeBottomSheet(
     var customTimeAmPm by remember { mutableStateOf("오전") }
     var customTimeHour by remember { mutableStateOf("09") }
     var customTimeMin by remember { mutableStateOf("00") }
+
+    // 시트를 열 때마다 피커 초기값(오전 09:00)과 저장 값이 일치하도록 초기화한다.
+    LaunchedEffect(openBottomSheet) {
+        if (openBottomSheet) {
+            customTimeAmPm = "오전"
+            customTimeHour = "09"
+            customTimeMin = "00"
+        }
+    }
 
 
     if (openBottomSheet) ModalBottomSheet(
@@ -499,7 +551,8 @@ fun PushNotificationTimeBottomSheet(
                     onClick = {
 
 
-                        onSave(type, "$customTimeAmPm $customTimeHour:$customTimeMin")
+                        val text = "$customTimeAmPm $customTimeHour:$customTimeMin"
+                        onSave(type, NotificationTimeFormat.normalize(text) ?: text)
                         onDismiss()
 
                     }) {
@@ -519,7 +572,7 @@ fun PushNotificationTimeBottomSheet(
 
                 if (isAm) customTimeAmPm = "오전" else customTimeAmPm = "오후"
 
-                customTimeHour = hour.toString()
+                customTimeHour = hour.toString().padStart(2, '0')
                 customTimeMin = if (minute == 0) "00"
                 else if (minute < 10) "0$minute"
                 else minute.toString()
@@ -527,4 +580,34 @@ fun PushNotificationTimeBottomSheet(
             }
         }
     }
+}
+
+@OptIn(ExperimentalTime::class)
+fun setNotification(alarmService: AlarmeeService, type: String, time: String) {
+
+    val localService = alarmService.local
+    val uuid = if(type == "Todo") "TodoNoti" else "PlanNoti"
+
+    val parsed = NotificationTimeFormat.parse(time) ?: return
+
+    val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+
+    localService.cancel(uuid = uuid)
+
+    localService.schedule(
+        alarmee = Alarmee(
+            uuid = uuid,
+            notificationTitle = if(type == "Todo") "오늘의 할일을 알려드려요" else "오늘의 일정을 알려드려요",
+            notificationBody = "",
+            scheduledDateTime = LocalDateTime(year = now.year, month = now.month, day = now.day, hour = parsed.hour, minute = parsed.minute),
+//            repeatInterval = RepeatInterval.Custom(duration = 1.days),
+            repeatInterval = RepeatInterval.Daily,
+            androidNotificationConfiguration = AndroidNotificationConfiguration( // Required configuration for Android target only (this parameter is ignored on iOS)
+                priority = AndroidNotificationPriority.HIGH,
+                channelId = "$type ChannelId",
+            ),
+            iosNotificationConfiguration = IosNotificationConfiguration(),
+        )
+    )
+
 }

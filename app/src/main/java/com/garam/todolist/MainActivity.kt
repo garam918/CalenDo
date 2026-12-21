@@ -13,6 +13,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.garam.shared.App
 import com.garam.shared.data.AppPreferences
+import com.garam.shared.notification.AndroidNotificationSync
 import com.garam.shared.ui.login.LoginScreen
 import com.garam.shared.ui.onboarding.OnboardingScreen
 import com.garam.shared.util.AppInfo
@@ -57,5 +58,11 @@ class MainActivity : ComponentActivity() {
 
 //        val intent = Intent(this, OnboardingActivity::class.java)
 //        startActivity(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 시스템 설정에서 알림/정확한 알람 권한을 다시 허용하고 돌아오면 어느 화면이든 켜진 유형을 재예약한다.
+        AndroidNotificationSync.syncIfPermissionRestored(this)
     }
 }

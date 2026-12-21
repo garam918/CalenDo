@@ -16,6 +16,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,12 +36,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -60,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import com.garam.shared.analytics.AnalyticsLogger
 import com.garam.shared.data.AppPreferences
 import com.garam.shared.data.Category
 import com.garam.shared.data.CurrentTodoMode
@@ -68,8 +73,10 @@ import com.garam.shared.data.GoalType
 import com.garam.shared.data.Todo
 import com.garam.shared.data.TodoStatus
 import com.garam.shared.notification.PermissionStatus
+import com.garam.shared.notification.createAlarmeePlatformConfiguration
 import com.garam.shared.notification.createNotificationScheduler
 import com.garam.shared.notification.rememberPermissionHandler
+import com.garam.shared.platform
 import com.garam.shared.ui.bottomSheet.CategoryAddDialog
 import com.garam.shared.ui.bottomSheet.PlanEditDialog
 import com.garam.shared.ui.bottomSheet.TodoEditDialog
@@ -116,16 +123,29 @@ import com.kizitonwose.calendar.core.daysOfWeek
 import com.kizitonwose.calendar.core.minusMonths
 import com.kizitonwose.calendar.core.now
 import com.kizitonwose.calendar.core.plusMonths
+import com.tweener.alarmee.AlarmeeService
+import com.tweener.alarmee.model.Alarmee
+import com.tweener.alarmee.model.AndroidNotificationConfiguration
+import com.tweener.alarmee.model.AndroidNotificationPriority
+import com.tweener.alarmee.model.IosNotificationConfiguration
+import com.tweener.alarmee.model.RepeatInterval
+import com.tweener.alarmee.rememberAlarmeeService
+import dev.gitlive.firebase.Firebase
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.onDay
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.yearMonth
 import org.jetbrains.compose.resources.painterResource
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.ExperimentalTime
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -135,6 +155,10 @@ import kotlin.uuid.Uuid
 fun TodoList(navController: NavController, viewModel: TodoViewModel = koinViewModel()) {
 
     val isShowNotificationDialog = AppPreferences.getBoolean("NotificationDialog", false)
+
+    val analyticsLogger: AnalyticsLogger = koinInject()
+
+    var pendingFocusTodoId by remember { mutableStateOf<String?>(null) }
 
 
     var startScreenMode by remember {
@@ -184,15 +208,31 @@ fun TodoList(navController: NavController, viewModel: TodoViewModel = koinViewMo
 
     var isNotificationGranted by remember { mutableStateOf(false) }
 
+
+    val alarmService : AlarmeeService = rememberAlarmeeService(
+        platformConfiguration = createAlarmeePlatformConfiguration()
+    )
+
     // 1. 권한 핸들러 생성
     val permissionHandler = rememberPermissionHandler { isGranted ->
         isNotificationGranted = isGranted == PermissionStatus.GRANTED
         notificationDialog = false
         AppPreferences.setBoolean("NotificationDialog", true)
-        AppPreferences.setString("todo_noti_time", "오전 09:00")
-        AppPreferences.setString("plan_noti_time", "오전 09:00")
 
-        viewModel.setTodoPlanNoti()
+        if (platform() == "iOS") {
+            // iOS 는 기존 Alarmee 초기화·예약 흐름을 유지한다.
+            AppPreferences.setString("todo_noti_time", "오전 09:00")
+            AppPreferences.setString("plan_noti_time", "오전 09:00")
+
+            setNotification(alarmService, "Todo", "오전 09:00")
+            setNotification(alarmService, "Plan", "오전 09:00")
+        } else {
+            // Android: 허용된 경우에만 미설정 유형을 오전 9시·켜짐으로 초기화하고 AlarmReceiver 로 예약한다.
+            // 거절하면 기존 설정을 덮어쓰거나 기본 알람을 예약하지 않는다.
+            viewModel.applyInitialNotificationPermission(isGranted)
+        }
+
+//        viewModel.setTodoPlanNoti()
 
     }
 
@@ -221,10 +261,12 @@ fun TodoList(navController: NavController, viewModel: TodoViewModel = koinViewMo
 
     val focusManager = LocalFocusManager.current
     var isFocused by remember { mutableStateOf(false) }
+    var isAutoFocusingTodo by remember { mutableStateOf(false) }
 
     val keyboardController = LocalSoftwareKeyboardController.current
 
     var currentGoalTitleText by rememberSaveable { mutableStateOf(currentGoal?.title ?: "") }
+
 
     LaunchedEffect(currentGoal?.goalId) {
         // 새로운 goal이 선택될 때만 초기화
@@ -574,7 +616,7 @@ fun TodoList(navController: NavController, viewModel: TodoViewModel = koinViewMo
             },
             modifier = Modifier.pointerInput(Unit) {
                 detectTapGestures(onTap = {
-                    if (isFocused) {
+                    if (isFocused && !isAutoFocusingTodo && pendingFocusTodoId == null) {
                         focusManager.clearFocus(force = true)
                     }
                 })
@@ -1346,9 +1388,16 @@ fun TodoList(navController: NavController, viewModel: TodoViewModel = koinViewMo
 
                                     IconButton(
                                         onClick = {
+//                                            Firebase.analytics.logEvent("todo_created")
+//                                            analyticsLogger.logEvent("todo_created")
+
+                                            val newTodoId = Uuid.random().toString()
+                                            pendingFocusTodoId = newTodoId
+                                            isAutoFocusingTodo = true
+
                                             viewModel.upsertTodo(
                                                 Todo(
-                                                    id = Uuid.random().toString(),
+                                                    id = newTodoId,
                                                     categoryId = category.categoryId,
                                                     title = "",
                                                     startDate = selectedDate.toString(),
@@ -1414,6 +1463,19 @@ fun TodoList(navController: NavController, viewModel: TodoViewModel = koinViewMo
                                         priorityRank * 1_000_000_000_000_000_000 + sortRank
                                     }
                                 }?.forEach { schedule ->
+
+                                    val focusRequester = remember { FocusRequester() }
+
+                                    LaunchedEffect(schedule.id, pendingFocusTodoId) {
+                                        if (pendingFocusTodoId == schedule.id) {
+                                            withFrameNanos { }
+                                            focusRequester.requestFocus()
+                                            withFrameNanos { }
+                                            keyboardController?.show()
+                                            pendingFocusTodoId = null
+                                            isAutoFocusingTodo = false
+                                        }
+                                    }
 
                                     var todoTitle by remember(key1 = schedule.id) {
                                         mutableStateOf(
@@ -1495,9 +1557,16 @@ fun TodoList(navController: NavController, viewModel: TodoViewModel = koinViewMo
                                                     )
                                                 },
                                                 modifier = Modifier.weight(1f)
+                                                    .focusRequester(focusRequester)
                                                     .onFocusChanged { focusState ->
 
                                                         val nowFocused = focusState.isFocused
+                                                        if (nowFocused && pendingFocusTodoId == schedule.id) {
+                                                            keyboardController?.show()
+                                                            pendingFocusTodoId = null
+                                                            isAutoFocusingTodo = false
+                                                        }
+
                                                         if (isFocused && !nowFocused) {
                                                             // focus → unfocus 시 실행
                                                             viewModel.upsertTodo(
@@ -1601,9 +1670,17 @@ fun TodoList(navController: NavController, viewModel: TodoViewModel = koinViewMo
                                     )
                                 ) {
                                     TextButton(onClick = {
+//                                        Firebase.analytics.logEvent("todo_created")
+//                                        analyticsLogger.logEvent("todo_created")
+
+                                        val newTodoId = Uuid.random().toString()
+                                        pendingFocusTodoId = newTodoId
+                                        isAutoFocusingTodo = true
+
+
                                         viewModel.upsertTodo(
                                             Todo(
-                                                id = Uuid.random().toString(),
+                                                id = newTodoId,
                                                 categoryId = currentSelectedCategory!!.categoryId,
                                                 title = "",
                                                 startDate = selectedDate.toString(),
@@ -1641,6 +1718,19 @@ fun TodoList(navController: NavController, viewModel: TodoViewModel = koinViewMo
 
 
                             items(currentCategoryTodoList, key = { item -> item.id }) { todo ->
+
+                                val focusRequester = remember { FocusRequester() }
+
+                                LaunchedEffect(todo.id, pendingFocusTodoId) {
+                                    if (pendingFocusTodoId == todo.id) {
+                                        withFrameNanos { }
+                                        focusRequester.requestFocus()
+                                        withFrameNanos { }
+                                        keyboardController?.show()
+                                        pendingFocusTodoId = null
+                                        isAutoFocusingTodo = false
+                                    }
+                                }
 
                                 var todoTitle by remember { mutableStateOf(todo.title) }
 
@@ -1727,9 +1817,16 @@ fun TodoList(navController: NavController, viewModel: TodoViewModel = koinViewMo
                                                     )
                                                 },
                                                 modifier = Modifier.weight(1f)
+                                                    .focusRequester(focusRequester)
                                                     .onFocusChanged { focusState ->
 
                                                         val nowFocused = focusState.isFocused
+                                                        if (nowFocused && pendingFocusTodoId == todo.id) {
+                                                            keyboardController?.show()
+                                                            pendingFocusTodoId = null
+                                                            isAutoFocusingTodo = false
+                                                        }
+
                                                         if (isFocused && !nowFocused) {
                                                             // focus → unfocus 시 실행
                                                             viewModel.upsertTodo(
@@ -2289,4 +2386,38 @@ fun DaysOfWeekTitle(daysOfWeek: List<DayOfWeek>) {
             )
         }
     }
+}
+
+@OptIn(ExperimentalTime::class)
+fun setNotification(alarmService: AlarmeeService, type: String, time: String) {
+
+    val localService = alarmService.local
+
+    val amPm = time.split(" ")[0]
+    val timeText = time.split(" ")[1]
+
+    val hour = timeText.split(":")[0].toInt()
+    val minute = timeText.split(":")[1].toInt()
+
+    val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+
+    localService.schedule(
+        alarmee = Alarmee(
+            uuid = if(type == "Todo") "TodoNoti" else "PlanNoti",
+            notificationTitle = if(type == "Todo") "오늘의 할일을 알려드려요" else "오늘의 일정을 알려드려요",
+            notificationBody = "",
+            scheduledDateTime = LocalDateTime(year = now.year, month = now.month, day = now.day, hour = if(amPm == "오후") {
+                if(hour == 12) hour
+                else hour + 12
+            } else hour, minute = minute),
+//            repeatInterval = RepeatInterval.Custom(duration = 1.days),
+            repeatInterval = RepeatInterval.Daily,
+            androidNotificationConfiguration = AndroidNotificationConfiguration( // Required configuration for Android target only (this parameter is ignored on iOS)
+                priority = AndroidNotificationPriority.HIGH,
+                channelId = "$type ChannelId",
+            ),
+            iosNotificationConfiguration = IosNotificationConfiguration(),
+        )
+    )
+
 }

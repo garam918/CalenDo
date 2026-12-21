@@ -4,7 +4,10 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import com.garam.shared.AppContext
+import com.garam.shared.data.AppPreferences
 import com.garam.shared.di.initKoin
+import com.garam.shared.notification.AndroidNotificationSync
+import com.garam.shared.util.AppInfo
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.crashlytics.ktx.crashlytics
@@ -17,6 +20,9 @@ class MainApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+
+        AppInfo.init(this)
+        AppPreferences.init(this)
 
         initKoin(
             appDeclaration = { androidContext(this@MainApplication) },
@@ -33,6 +39,9 @@ class MainApplication : Application() {
         AppContext.setUp(this)
 
         FirebaseApp.initializeApp(this)
+
+        // 이전 알림 설정 이전 → 이전 Alarmee 예약 정리 → 켜진 유형을 AlarmReceiver 예약으로 동기화
+        AndroidNotificationSync.onApplicationCreate(this)
 //        Firebase.crashlytics.setUserId(FirebaseAuth.getInstance().currentUser?.uid.toString())
 
     }

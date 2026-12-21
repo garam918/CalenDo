@@ -12,6 +12,14 @@ actual object AppPreferences {
         prefs = context.getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
     }
 
+    val isInitialized: Boolean
+        get() = ::prefs.isInitialized
+
+    /** 리시버처럼 Application 초기화 순서를 보장할 수 없는 경로에서 사용한다. */
+    fun ensureInitialized(context: Context) {
+        if (!isInitialized) init(context.applicationContext ?: context)
+    }
+
     actual fun setString(key: String, value: String) {
         prefs.edit { putString(key, value) }
     }
@@ -26,6 +34,10 @@ actual object AppPreferences {
 
     actual fun getBoolean(key: String, defaultValue: Boolean): Boolean {
         return prefs.getBoolean(key, defaultValue)
+    }
+
+    actual fun contains(key: String): Boolean {
+        return prefs.contains(key)
     }
 
     actual fun clear() {

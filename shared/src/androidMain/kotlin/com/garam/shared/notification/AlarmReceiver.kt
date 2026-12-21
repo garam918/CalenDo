@@ -9,7 +9,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.garam.shared.data.AppPreferences
 import com.garam.shared.data.Todo
-import com.garam.shared.data.source.TodoRepository
 import com.garam.shared.data.source.local.TodoDao
 import com.garam.shared.data.toExternal
 import com.garam.shared.util.functions.filterTodosByDate
@@ -20,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import kotlin.time.ExperimentalTime
@@ -27,34 +27,46 @@ import kotlin.time.ExperimentalTime
 class AlarmReceiver : BroadcastReceiver(), KoinComponent {
 
     private val todoDao: TodoDao by inject()
-    private val todoRepository: TodoRepository by inject()
 
     override fun onReceive(context: Context, intent: Intent) {
+        AppPreferences.ensureInitialized(context)
 
+        val scheduler = AndroidNotificationScheduler(context)
+        val handler = AlarmReceiveHandler(
+            settings = NotificationSettings(AppPreferencesNotificationStore),
+            loadTodayItems = { type -> loadTodayItems(type) },
+            showNotification = { type, todoList ->
+                showNotification(context = context, todoList = todoList, type = type.typeName)
+            },
+            scheduleNext = { type, triggerAtMillis ->
+                scheduler.scheduleDailyNotificationAt(type.alarmId, type.typeName, triggerAtMillis)
+            },
+            nowMillis = { System.currentTimeMillis() },
+            timeZone = TimeZone.currentSystemDefault(),
+        )
 
-        val uid = FirebaseAuth.getInstance().uid
+        val scheduledAt = intent.getLongExtra(AndroidNotificationScheduler.EXTRA_TRIGGER_AT, -1L)
+            .takeIf { it > 0L }
+        handler.handle(intent.getStringExtra(AndroidNotificationScheduler.EXTRA_TYPE), scheduledAt)
+    }
 
-        val flow = todoDao.getAllTodoList(uid.toString())
+    /** 로그인 정보가 없으면 DB 를 조회하지 않고 빈 목록을 돌려준다. */
+    private fun loadTodayItems(type: NotificationType): List<Todo> {
+        val uid = FirebaseAuth.getInstance().uid ?: return emptyList()
+
+        val flow = todoDao.getAllTodoList(uid)
         val todos = runBlocking {
             withContext(Dispatchers.IO) {
                 flow.first()
             }
         }
 
-        val type = intent.getStringExtra("type").toString()
-
-        val todoList = filterTodosByDate(todos.toExternal(), LocalDate.now())
-            .filter { if (type == "Todo") it.categoryId != null else it.categoryId == null }
-
-        showNotification(
-            context = context,
-            todoList = todoList,
-            type = type
-        )
-
+        return filterTodosByDate(todos.toExternal(), LocalDate.now())
+            .filter { if (type == NotificationType.TODO) it.categoryId != null else it.categoryId == null }
     }
 
     fun showNotification(context: Context, todoList: List<Todo>, type: String) {
+        if (todoList.isEmpty()) return
 
         val title = when (type) {
             "Todo" -> "오늘의 할일을 알려드려요"
@@ -85,34 +97,14 @@ class AlarmReceiver : BroadcastReceiver(), KoinComponent {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
 
-        try {
-            if (todoList.isNotEmpty()) NotificationManagerCompat.from(context)
-                .notify(System.currentTimeMillis().toInt(), builder.build())
+        // 앱 알림이 차단되어 있으면 notify 를 호출하지 않는다(SecurityException 로그 방지).
+        if (!AndroidNotificationPermissions.areAppNotificationsEnabled(context)) return
 
-            setAlarm(type)
+        try {
+            NotificationManagerCompat.from(context)
+                .notify(System.currentTimeMillis().toInt(), builder.build())
         } catch (e: SecurityException) {
             e.printStackTrace()
         }
-    }
-
-    private fun setAlarm(type: String) {
-        val scheduler = createNotificationScheduler(todoRepository)
-
-        val time = AppPreferences.getString(
-            if(type == "Todo") "todo_noti_time" else "plan_noti_time") ?: "오전 09:00"
-        val amPm = time.split(" ")[0]
-        val timeText = time.split(" ")[1]
-
-        val hour = timeText.split(":")[0].toInt()
-        val minute = timeText.split(":")[1].toInt()
-
-        scheduler.scheduleDailyNotification(id = if(type == "Todo") "TodoNoti" else "PlanNoti"
-            , type = type, hour = if(amPm == "오후") {
-                if(hour == 12) hour
-                else hour + 12
-            }  else hour, minute = minute)
-
-
-
     }
 }
