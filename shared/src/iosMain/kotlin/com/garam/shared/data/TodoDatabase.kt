@@ -11,7 +11,11 @@ import platform.Foundation.NSFileManager
 import platform.Foundation.NSUserDomainMask
 
 fun getDatabaseBuilder(): RoomDatabase.Builder<TodoDatabase> {
-    val dbFilePath = documentDirectory() + "/todo.db"
+//    val dbFilePath = documentDirectory() + "/todo.db"
+
+    val fileManager = NSFileManager.defaultManager
+    val appGroupUrl = fileManager.containerURLForSecurityApplicationGroupIdentifier("group.com.garam.todolist")
+    val dbFilePath = requireNotNull(appGroupUrl?.path) + "/todo.db"
     return Room.databaseBuilder<TodoDatabase>(
         name = dbFilePath,
 //        factory = { TodoDatabase::class }

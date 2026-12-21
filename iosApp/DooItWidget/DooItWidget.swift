@@ -3,6 +3,8 @@ import SwiftUI
 import SQLite3
 import Shared
 import os
+import AppIntents
+
 
 struct Provider: TimelineProvider {
     let repository = WidgetRepository(database: WidgetDatabaseHelper.shared.getDatabase())
@@ -22,9 +24,7 @@ struct Provider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> ()) {
         Task {
             do {
-                // 1. App Group 저장소에서 UID 가져오기
-                let uid = "YRDUJRbnLTaA9X8Jc1peXvgzuCu2"
-                //appGroupDefaults?.string(forKey: "widget_user_uid") ?? ""
+                let uid = appGroupDefaults?.string(forKey: "firebase_uid") ?? ""
 
                 var todos: [Todo] = []
                 
@@ -33,9 +33,14 @@ struct Provider: TimelineProvider {
                 // 2. UID가 있을 때만 Kotlin 함수 호출
                 if !uid.isEmpty {
                     todos = try await repository.getWidgetData(uid: uid)
-                    logger.info("🔵 DB에서 가져온 일정 개수: \(todos.count)개")
                     
-                    let entry = SimpleEntry(date: Date(), todos: todos)
+                    let today = todayLocalDate()
+                    
+                    let todayTodoList = ParseRptRuleKt.filterTodosByDate(todos: todos, targetDate: today)
+                    
+                    logger.info("🔵 DB에서 가져온 오늘 일정 개수: \(todayTodoList.count)개")
+                    
+                    let entry = SimpleEntry(date: Date(), todos: todayTodoList)
                     
                     print(todos)
 
@@ -56,45 +61,6 @@ struct Provider: TimelineProvider {
             }
         }
     }
-    
-//    func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> ()) {
-//            Task {
-//                do {
-//                    let uid = "YRDUJRbnLTaA9X8Jc1peXvgzuCu2"
-//                    var swiftTodos: [SwiftTodo] = [] // 순수 Swift 배열로 준비
-//
-//                    var kotlinTodos : [Todo] = []
-//                    
-//                    if !uid.isEmpty {
-//                        // 1. Kotlin 함수 호출 (데이터 20개 가져옴)
-//                        kotlinTodos = try await repository.getWidgetData(uid: uid)
-//
-//                        print("🔵 DB에서 가져온 일정 개수: \(kotlinTodos.count)개")
-//                        
-//                        // 💡 2. 핵심 해결 로직: Kotlin 객체를 순수 Swift 객체로 변환(Mapping)합니다.
-//                        swiftTodos = kotlinTodos.map { kTodo in
-//                            SwiftTodo(
-//                                id: kTodo.id,
-//                                title: kTodo.title,
-//                                color: kTodo.color
-//                            )
-//                        }
-//                    }
-//
-//                    let entry = SimpleEntry(date: Date(), todos: swiftTodos)
-//                    let nextUpdate = Calendar.current.date(byAdding: .hour, value: 1, to: Date())!
-//                    let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
-//
-//                    print("🟢 렌더링 준비 완료! 화면 업데이트 요청")
-//                    completion(timeline)
-//
-//                } catch {
-//                    print("위젯 데이터 로드 실패: \(error)")
-//                    let entry = SimpleEntry(date: Date(), todos: [])
-//                    completion(Timeline(entries: [entry], policy: .atEnd))
-//                }
-//            }
-//        }
 }
 
 struct SimpleEntry: TimelineEntry {
@@ -102,59 +68,210 @@ struct SimpleEntry: TimelineEntry {
     let todos: [Todo] // 알려주신 Kotlin Data Class
 }
 
-struct SwiftTodo: Identifiable {
-    let id: String
-    let title: String
-    let color: String?
-}
-
-//struct SimpleEntry: TimelineEntry {
-//    let date: Date
-//    let todos: [SwiftTodo] // 💡 2. Kotlin 모델이 아닌 방금 만든 Swift 모델을 사용합니다!
-//}
-
 // 위젯 UI
 struct ScheduleWidgetEntryView : View {
     var entry: Provider.Entry
-
+   
+    var todoEntry :[Todo] { entry.todos.filter { $0.categoryId != nil } }
+    var planEntry :[Todo] { entry.todos.filter { $0.categoryId == nil } }
+    
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("나의 일정")
-                .font(.headline)
-            
-            if entry.todos.isEmpty {
-                Text("등록된 일정이 없습니다.")
-                    .font(.caption)
-                    .foregroundColor(.gray)
-            } else {
+            VStack(alignment: .leading, spacing: 10) {
 
-                ForEach(entry.todos, id: \.id) { todo in
-                    HStack {
-                        // Kotlin에서 nullable인 필드는 Swift에서 Optional이므로 안전하게 unwrapping 필요
-//                        if let colorStr = todo.color {
-//                            Circle()
-//                                .fill(.blue) // Color 변환 로직 필요
-//                                .frame(width: 8, height: 8)
-//                        }
-                        
-                        Text(todo.title)
-                            .font(.body)
-//                            .lineLimit(1)
-                    }
+                // 상단 헤더
+                HStack {
+                    Text(formattedDate() + " 오늘")
+                        .font(.system(size: 13, weight: .semibold))
+
+                    Spacer()
+
+//                    Image(systemName: "arrow.clockwise")
+//                        .foregroundColor(.gray)
+
                 }
+                
+                HStack(alignment: .top, spacing: 16) {
+                    
+                    VStack(alignment: .leading, spacing: 10)  {
+                        
+
+                        Text("할일 \(todoEntry.count)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.gray)
+                        
+                        // Todo 리스트
+                        ForEach(todoEntry.prefix(3), id: \.id) { todo in
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    
+                                    statusView(todo)
+                                    
+                                }
+                                
+                                Text(todo.title)
+                                    .font(.system(size: 12))
+                            }
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    
+                    Divider()
+                        .frame(width: 1)
+                        .background(Color.gray.opacity(0.3))
+                    
+                    VStack(alignment: .leading, spacing: 10) {
+                        
+                        
+                        Text("일정 \(planEntry.count)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.gray)
+                        
+                        // Todo 리스트
+                        ForEach(planEntry.prefix(3), id: \.id) { todo in
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    planIconView(todo)
+                                }
+                                
+                                Text(todo.title)
+                                    .font(.system(size: 12))
+                            }
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                
+                Spacer()
             }
+            .containerBackground(for: .widget) {
+                Color(.systemGray6)
+            }
+    
         }
-        .padding()
-        .containerBackground(for: .widget) {
-             Color(UIColor.systemBackground) // 라이트/다크 모드에 맞춰 자동으로 변하는 기본 배경색
+    
+    
+    private func formattedDate() -> String {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "M월 d일 EEE"
+            formatter.locale = Locale(identifier: "ko_KR")
+            return formatter.string(from: Date())
+        }
+    
+    @ViewBuilder
+    func statusView(_ todo: Todo) -> some View {
+        
+//        let sta = todo.status?.value(forKey: String)
+        let todoStatus = todo.statusForDate(date: todayLocalDate())
+        
+//        switch todo.status?.value(forKey: todoStatus) {
+        switch todoStatus {
+                        
+        case .none:
+            Image("none_icon")
+
+        case .completed:
+            Image("completed_icon")
+
+        case .inProgress:
+            Image("progress_icon")
+
+
+            
+        default:
+            Image("none_icon")
         }
     }
+
+    @ViewBuilder
+    func planIconView(_ todo: Todo) -> some View {
+        
+        let todoIcon = todo.icon
+        
+        switch todoIcon {
+            
+        case .home:
+            Image("todo_icon_home")
+            
+        case .healthCross:
+            Image("todo_icon_health_cross")
+            
+        case .pills:
+            Image("todo_icon_pills")
+            
+        case .cafe:
+            Image("todo_icon_cafe")
+            
+        case .restaurant:
+            Image("todo_icon_restaurant")
+
+        case .drink:
+            Image("todo_icon_drink")
+            
+        case .favorite:
+            Image("todo_icon_favorite")
+            
+        case .strawberryCake:
+            Image("todo_icon_strawberry_cake")
+
+        case .gift:
+            Image("todo_icon_gift")
+            
+        case .music:
+            Image("todo_icon_music")
+            
+        case .piggyBankSlot:
+            Image("todo_icon_piggy_bank_slot")
+            
+        case .receipt:
+            Image("todo_icon_receipt")
+            
+        case .bookmark:
+            Image("todo_icon_bookmark")
+            
+        case .flag:
+            Image("todo_icon_flag")
+            
+        case .portfolio:
+            Image("todo_icon_portfolio")
+            
+        case .document:
+            Image("todo_icon_document")
+            
+        case .cyclist:
+            Image("todo_icon_cyclist")
+
+        case .tennis:
+            Image("todo_icon_tennis")
+            
+        case .plane:
+            Image("todo_icon_plane")
+            
+        case .car:
+            Image("todo_icon_car")
+            
+        case .campsite:
+            Image("todo_icon_campsite")
+            
+        case .lightning:
+            Image("todo_icon_lightning")
+
+        case .cross:
+            Image("todo_icon_cross")
+
+            
+        default:
+            Image("todo_icon_home")
+            
+        }
+        
+        
+        
+    }
+
 }
 
 @main
 struct DooItWidget: Widget {
     // 위젯을 식별하는 고유한 문자열 ID입니다.
-    let kind: String = "DooItWidget2"
+    let kind: String = "DooItWidget3"
 
     // 위젯의 형태를 정의하는 부분입니다.
     var body: some WidgetConfiguration {
@@ -170,26 +287,34 @@ struct DooItWidget: Widget {
     }
 }
 
-#Preview(as: .systemMedium) {
-    DooItWidget()
-} timeline: {
-    SimpleEntry(date: .now, todos: [
-        Todo(
-            id: "mock_id_1",
-            categoryId: nil,
-            title: "위젯 UI 다듬기",
-            startDate: "2026-02-25",
-            endDate: "2026-02-25",
-            repeatRule: nil,
-            status: nil,
-            priority: true,
-            memo: "미리보기를 위한 임시 데이터입니다.",
-            icon: nil,
-            color: "#FF5733",
-            startTime: "10:00",
-            index: nil,
-            savedTime: 0
-        )
+func todayLocalDate() -> Kotlinx_datetimeLocalDate {
+    let now = Date()
+    let calendar = Calendar.current
 
-    ])
+    let year = calendar.component(.year, from: now)
+    let month = calendar.component(.month, from: now)
+    let day = calendar.component(.day, from: now)
+
+    return Kotlinx_datetimeLocalDate(
+        year: Int32(year),
+        month: Int32(month),
+        day: Int32(day)
+    )
+}
+
+struct RefreshWidgetIntent: AppIntent {
+
+    static var title: LocalizedStringResource = "Refresh Widget"
+
+    func perform() async throws -> some IntentResult {
+
+        WidgetCenter.shared.reloadAllTimelines()
+        return .result()
+    }
+}
+
+enum WidgetTodoStatus {
+    case notStarted
+    case inProgress
+    case done
 }

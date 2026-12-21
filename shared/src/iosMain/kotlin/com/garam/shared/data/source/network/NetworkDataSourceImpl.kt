@@ -27,9 +27,6 @@ import kotlin.toString
 @OptIn(ExperimentalForeignApi::class)
 class NetworkDataSourceImpl(private val todoDao: TodoDao) : NetworkDataSource {
 
-    val firestore = Firebase.firestore
-
-    val currentUser = FIRAuth.auth().currentUser()
 
     override suspend fun setUserData(userData: LocalUserData) {
 
@@ -71,12 +68,20 @@ class NetworkDataSourceImpl(private val todoDao: TodoDao) : NetworkDataSource {
         }
     }
 
-    override suspend fun getTodoList(): List<NetworkTodo> = firestore.collection("users")
-        .document(currentUser?.uid().toString()).collection("todos")
-        .get().documents.map { it.data<NetworkTodo>() }
+    override suspend fun getTodoList(): List<NetworkTodo> {
+
+        val firestore = Firebase.firestore
+        val currentUser = FIRAuth.auth().currentUser()
+
+        return firestore.collection("users")
+            .document(currentUser?.uid().toString()).collection("todos")
+            .get().documents.map { it.data<NetworkTodo>() }
+    }
 
     override suspend fun deleteTodo(todoId: String) {
         suspendCancellableCoroutine { continuation ->
+
+            val currentUser = FIRAuth.auth().currentUser()
 
             FIRFirestore.firestore().collectionWithPath("users")
                 .documentWithPath(currentUser?.uid().toString())
@@ -141,6 +146,9 @@ class NetworkDataSourceImpl(private val todoDao: TodoDao) : NetworkDataSource {
     override suspend fun updateCategory(category: NetworkCategory) {
         suspendCancellableCoroutine {
             suspend {
+                val firestore = Firebase.firestore
+                val currentUser = FIRAuth.auth().currentUser()
+
                 firestore.collection("users").document(currentUser?.uid().toString())
                     .collection("categories")
                     .document(category.categoryId).set(category, merge = true)
@@ -179,7 +187,7 @@ class NetworkDataSourceImpl(private val todoDao: TodoDao) : NetworkDataSource {
                             NetworkTodo(
                                 id = todo["id"] as? String ?: "",
                                 title = todo["title"].toString(),
-                                categoryId = todo["categoryId"].toString(),
+                                categoryId = if(todo["categoryId"] == null) null else todo["categoryId"].toString(),
                                 startDate = todo["startDate"].toString(),
                                 endDate = todo["endDate"].toString(),
                                 repeatRule = if(todo["repeatRule"] == null) null else todo["repeatRule"].toString(),
